@@ -109,3 +109,25 @@ def _compute_NLBP_core(img, R, P, J=3):
         histograms.append(hist)
         
     return np.concatenate(histograms)
+
+
+def get_lgonbp_features(img, radii=[3, 5, 7], mean_filters=[1, 3, 5], anchors=3, **kwargs):
+    liop_map = _get_liop_mapping()
+    
+    hists = []
+    for i, r in enumerate(radii):
+        P = _get_P_for_radius(r)
+        
+        ksize = mean_filters[i] if i < len(mean_filters) else 1
+        if ksize > 1:
+            img_filtered = cv2.blur(img, (ksize, ksize), borderType=cv2.BORDER_REFLECT)
+        else:
+            img_filtered = img
+            
+        lgop_feat = _compute_LGOP_core(img_filtered, r, P, liop_map)
+        nlbp_feat = _compute_NLBP_core(img_filtered, r, P, J=anchors)
+        hists.append(np.concatenate([lgop_feat, nlbp_feat]))
+        
+    descriptor = np.concatenate(hists)
+    return descriptor
+

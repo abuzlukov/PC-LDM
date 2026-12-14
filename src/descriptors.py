@@ -2,49 +2,76 @@ import numpy as np
 import cv2
 from skimage.feature import local_binary_pattern
 
-from letrist import get_letrist_features, make_GD_filters
-# from mrelbp import MRELBP
-from lgonbp import _get_liop_mapping, _compute_LGOP_core, _compute_NLBP_core, _get_P_for_radius
+from .letrist import get_letrist_features, make_GD_filters
+from .mrelbp import get_mrelbp_features
+from .lgonbp import get_lgonbp_features
+from .sarlbp import get_sarlbp_features 
+from .spalpb import get_spalbp_features
 
-def extract_lbp(patch, P=8, R=1, method='uniform'):
-    lbp = local_binary_pattern(patch, P, R, method)
+def extract_lbp(img: np.ndarray, P=8, R=1, method='uniform'):
+    if img.ndim != 2:
+            raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
+    lbp = local_binary_pattern(img, P, R, method)
     n_bins = int(lbp.max() + 1)
-    hist, _ = np.histogram(lbp.ravel(), bins=n_bins, range=(0, n_bins))
-    return hist / (hist.sum() + 1e-8)
+    descriptor, _ = np.histogram(lbp.ravel(), bins=n_bins, range=(0, n_bins))
+    return descriptor
 
 
-def extract_letrist(patch, sigmas=[1, 2, 4], Ls=3, Lr=5, K=2, C=1):
+def extract_letrist(img: np.ndarray, sigmas=[1, 2, 4], Ls=3, Lr=5, K=2, C=1):
+    if img.ndim != 2:
+                raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
     F_filters = make_GD_filters(sigmas)
-    img_norm = patch.astype(np.float64) / 255.
+    img_norm = img.astype(np.float64) / 255.
     img_norm = (img_norm - np.mean(img_norm)) / (np.std(img_norm) + 1e-8)
     
-    hist = get_letrist_features(F_filters, sigmas, img_norm, Ls, Lr, K, C)
-    return hist / (np.sum(hist) + 1e-8)
+    descriptor = get_letrist_features(F_filters, sigmas, img_norm, Ls, Lr, K, C)
+    return descriptor
 
-# def extract_mrelbp(patch, **kwargs):
-#     """Extrait l'histogramme MRELBP."""
-#     hist = MRELBP(patch, parameters=kwargs, normalize=True)
-#     return hist.flatten() # S'assurer que c'est bien 1D
+
+def extract_mrelbp(
+        img: np.ndarray, radii=(2, 4, 6, 8), window_sizes=(3, 5, 7, 9),
+        neighbors=8, center_window=3, encoding="riu2",
+        filter_type="median", histogram_mode="joint",
+        crop_mode="per_scale", **kwargs, ):
+    """Extract MRELBP descriptor (default matches Template 2 RIU2 from Liu et al., 2016)."""
+    if img.ndim != 2:
+        raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
+    
+    img_norm = np.asarray(img, dtype=np.float64)
+    img_norm = (img_norm - img_norm.mean()) / (img_norm.std() + 1e-8)
+
+    descriptor = get_mrelbp_features(img_norm, radii, window_sizes, neighbors, center_window, encoding, filter_type, histogram_mode, crop_mode)
+    return descriptor
+
 
 def extract_lgonbp(img, radii=[3, 5, 7], mean_filters=[1, 3, 5], anchors=3, **kwargs):
     """Combines LGOP and NLBP by applying mean filters as defined in paper."""
-    img = (img.astype(np.float32) - np.mean(img)) / (np.std(img) + 1e-6)
-    liop_map = _get_liop_mapping()
-    
-    hists = []
-    for i, r in enumerate(radii):
-        P = _get_P_for_radius(r)
-        
-        ksize = mean_filters[i] if i < len(mean_filters) else 1
-        if ksize > 1:
-            img_filtered = cv2.blur(img, (ksize, ksize), borderType=cv2.BORDER_REFLECT)
-        else:
-            img_filtered = img
-            
-        lgop_feat = _compute_LGOP_core(img_filtered, r, P, liop_map)
-        nlbp_feat = _compute_NLBP_core(img_filtered, r, P, J=anchors)
-        hists.append(np.concatenate([lgop_feat, nlbp_feat]))
-        
-    hist = np.concatenate(hists)
-    return hist / (np.sum(hist) + 1e-10)
+    if img.ndim != 2:
+            raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
+    img_norm = np.asarray(img, dtype=np.float64)
+    img_norm = (img_norm - img_norm.mean()) / (img_norm.std() + 1e-8)
 
+    descriptor = get_lgonbp_features(img_norm, radii, mean_filters, anchors, **kwargs)
+    return descriptor
+
+
+def extract_sarlbp(img: np.ndarray, max_radius=7, window_size=3, encoding="robust", **kwargs, ):
+    if img.ndim != 2:
+            raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
+    img = np.asarray(img, dtype=np.float64)
+
+    descriptor = get_sarlbp_features(img, max_radius, window_size, encoding, **kwargs, )
+    return descriptor
+
+
+def extract_spalbp(img: np.ndarray, radius_sets=((1, 2, 3, 4), (3, 4, 5, 6))):
+    if img.ndim != 2:
+            raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
+    
+    img = np.asarray(img, dtype=np.float64)
+    
+    descriptor = get_spalbp_features(img, radius_sets)
+    return descriptor
+
+img_test = np.random.rand(256, 256)
+print(extract_spalbp(img_test).shape)

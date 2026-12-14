@@ -18,18 +18,12 @@ KIRSCH_MASKS = np.array(
     dtype=np.float64,
 )
 
+SPALBP_TEMPLATES = {
+    "template_best": {"radius_sets": ((1, 2, 3, 4), (3, 4, 5, 6))},
+    "template_triple": {"radius_sets": ((1, 2, 3, 4), (2, 3, 4, 5), (3, 4, 5, 6))},
+}
 
-@dataclass(frozen=True)
-class SPALBPConfig:
-    radius_sets: tuple[tuple[int, int, int, int], ...] = ((1, 2, 3, 4), (3, 4, 5, 6))
-    normalize: bool = True
-
-
-SPALBP_BEST = SPALBPConfig(radius_sets=((1, 2, 3, 4), (3, 4, 5, 6)))
-SPALBP_TRIPLE = SPALBPConfig(radius_sets=((1, 2, 3, 4), (2, 3, 4, 5), (3, 4, 5, 6)))
-
-
-def sample_circle(image: np.ndarray, radius: int, num_points: int, margin: int) -> np.ndarray:
+def sample_circle(image: np.ndarray, radius: int, num_points: int, margin: int):
     height, width = image.shape
     out_h = height - 2 * margin
     out_w = width - 2 * margin
@@ -69,7 +63,7 @@ def sample_circle(image: np.ndarray, radius: int, num_points: int, margin: int) 
     return sampled
 
 
-def build_ring_templates(image: np.ndarray, radius: int, margin: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def build_ring_templates(image: np.ndarray, radius: int, margin: int):
     if radius == 1:
         ring = sample_circle(image, radius=1, num_points=8, margin=margin)
         return ring, ring, ring
@@ -87,7 +81,7 @@ def build_ring_templates(image: np.ndarray, radius: int, margin: int) -> tuple[n
     return st1, st2, st3
 
 
-def compute_adaptive_scale_indices(image: np.ndarray, margin: int) -> np.ndarray:
+def compute_adaptive_scale_indices(image: np.ndarray, margin: int):
     height, width = image.shape
     out_h = height - 2 * margin
     out_w = width - 2 * margin
@@ -176,23 +170,11 @@ def extract_spalbp_block(
     return np.bincount(joint_index.ravel(), minlength=200).astype(np.float64)
 
 
-def extract_spalbp(
-    image: np.ndarray,
-    config: SPALBPConfig = SPALBP_BEST,
-    eps: float = 1e-12,
-) -> np.ndarray:
-    if image.ndim != 2:
-        raise ValueError(f"Expected a 2D grayscale image, got shape {image.shape}.")
-
-    img = np.asarray(image, dtype=np.float64)
+def get_spalbp_features(img: np.ndarray, radius_sets=((1, 2, 3, 4), (3, 4, 5, 6))):
     blocks = []
-    for radii in config.radius_sets:
+    for radii in radius_sets:
         hist = extract_spalbp_block(img, radii)
-        if config.normalize:
-            hist /= hist.sum() + eps
         blocks.append(hist)
 
     descriptor = np.concatenate(blocks)
-    if config.normalize:
-        descriptor /= len(blocks)
     return descriptor

@@ -1,35 +1,18 @@
-from dataclasses import dataclass
 from functools import lru_cache
-from typing import Literal
 
 import numpy as np
 from scipy.ndimage import median_filter
 
-EncodingType = Literal["robust", "riu2"]
-
-
-@dataclass(frozen=True)
-class SARLBPConfig:
-    max_radius: int = 7
-    window_size: int = 3
-    encoding: EncodingType = "robust"
-    normalize: bool = True
-
-    def __post_init__(self) -> None:
-        if self.max_radius < 2:
-            raise ValueError("max_radius must be at least 2.")
-        if self.window_size < 1 or self.window_size % 2 == 0:
-            raise ValueError("window_size must be a positive odd integer.")
-
-
-SARLBP_7_ROBUST = SARLBPConfig(max_radius=7, encoding="robust")
-SARLBP_9_ROBUST = SARLBPConfig(max_radius=9, encoding="robust")
-SARLBP_11_ROBUST = SARLBPConfig(max_radius=11, encoding="robust")
-SARLBP_7_RIU2 = SARLBPConfig(max_radius=7, encoding="riu2")
-
+# Reference configurations from Table III of Upadhyay et al. (2016)
+SARLBP_TEMPLATES = {
+    "template_7_robust": {"max_radius": 7, "encoding": "robust", "window_size": 3},
+    "template_9_robust": {"max_radius": 9, "encoding": "robust", "window_size": 3},
+    "template_11_robust": {"max_radius": 11, "encoding": "robust", "window_size": 3},
+    "template_7_riu2": {"max_radius": 7, "encoding": "riu2", "window_size": 3},
+}
 
 @lru_cache(maxsize=4)
-def build_sarlbp_encoding_table(encoding: EncodingType) -> tuple[np.ndarray, int]:
+def build_sarlbp_encoding_table(encoding: str="robust"):
     codes = np.arange(256, dtype=np.uint32)
     rotated = ((codes << 1) | (codes >> 7)) & 0xFF
     xor_bits = codes ^ rotated
@@ -100,8 +83,7 @@ def sample_multiscale_rings(image: np.ndarray, max_radius: int, margin: int) -> 
 
 def select_adaptive_scales(
     rings: np.ndarray,
-    center: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    center: np.ndarray):
     num_scales = rings.shape[2]
     diffs = rings - center[:, :, np.newaxis, np.newaxis]
     signs = diffs >= 0.0
@@ -139,8 +121,7 @@ def select_adaptive_scales(
 def encode_sign_magnitude_histograms(
     diffs: np.ndarray,
     lookup_table: np.ndarray,
-    num_bins: int,
-) -> tuple[np.ndarray, np.ndarray]:
+    num_bins: int):
     bit_weights = 1 << np.arange(8, dtype=np.uint32)
 
     sign_bits = diffs >= 0.0
@@ -155,27 +136,19 @@ def encode_sign_magnitude_histograms(
     return sign_hist, mag_hist
 
 
-def extract_sarlbp(
-    image: np.ndarray,
-    config: SARLBPConfig = SARLBP_7_ROBUST,
-    eps: float = 1e-12,
-) -> np.ndarray:
-    if image.ndim != 2:
-        raise ValueError(f"Expected a 2D grayscale image, got shape {image.shape}.")
+def get_sarlbp_features(img: np.ndarray, max_radius=7, window_size=3, encoding="robust"):
+    filtered = median_filter(img, size=window_size) if window_size > 1 else img
 
-    img = np.asarray(image, dtype=np.float64)
-    filtered = median_filter(img, size=config.window_size) if config.window_size > 1 else img
-
-    margin = config.max_radius + config.window_size // 2
+    margin = max_radius + window_size // 2
     height, width = filtered.shape
     if height <= 2 * margin or width <= 2 * margin:
         raise ValueError(
-            f"Image shape {image.shape} is too small for max_radius={config.max_radius} "
-            f"and window_size={config.window_size}."
+            f"Image shape {img.shape} is too small for max_radius={max_radius} "
+            f"and window_size={window_size}."
         )
 
     center = filtered[margin : height - margin, margin : width - margin]
-    rings = sample_multiscale_rings(filtered, config.max_radius, margin)
+    rings = sample_multiscale_rings(filtered, max_radius, margin)
     r_theta_idx, r_fixed_idx, r_small_idx, r_large_idx = select_adaptive_scales(rings, center)
 
     out_h, out_w = center.shape
@@ -187,7 +160,7 @@ def extract_sarlbp(
     g_large = rings[row_grid, col_grid, r_large_idx]
     g_small = rings[row_grid, col_grid, r_small_idx]
 
-    lookup_table, num_bins = build_sarlbp_encoding_table(config.encoding)
+    lookup_table, num_bins = build_sarlbp_encoding_table(encoding)
 
     ci_codes = (center >= center.mean()).astype(np.int32)
     ci_hist = np.bincount(ci_codes.ravel(), minlength=2).astype(np.float64)
@@ -197,6 +170,6 @@ def extract_sarlbp(
     rd_s, rd_m = encode_sign_magnitude_histograms(g_large - g_small, lookup_table, num_bins)
 
     descriptor = np.concatenate((ci_hist, rni_s, rni_m, ni_s, ni_m, rd_s, rd_m))
-    if config.normalize:
-        descriptor /= descriptor.sum() + eps
     return descriptor
+
+

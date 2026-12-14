@@ -147,23 +147,13 @@ def _compute_scale_histogram(
     raise ValueError(f"Unsupported histogram_mode: {histogram_mode}")
 
 
-def extract_mrelbp(
-    img,
-    radii=(2, 4, 6, 8),
-    window_sizes=(3, 5, 7, 9),
-    neighbors=8,
-    center_window=3,
-    encoding="riu2",
-    filter_type="median",
-    histogram_mode="joint",
-    crop_mode="per_scale",
-    normalize=True,
-    eps=1e-12,
-    **kwargs,
-):
+def get_mrelbp_features(
+        img, radii=(2, 4, 6, 8), window_sizes=(3, 5, 7, 9),
+        neighbors=8, center_window=3, encoding="riu2",
+        filter_type="median", histogram_mode="joint",
+        crop_mode="per_scale", **kwargs,
+        ):
     """Extract MRELBP descriptor (default matches Template 2 RIU2 from Liu et al., 2016)."""
-    if img.ndim != 2:
-        raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
     if len(radii) != len(window_sizes):
         raise ValueError("radii and window_sizes must have the same length.")
 
@@ -174,12 +164,9 @@ def extract_mrelbp(
             raise ValueError("neighbors must match the number of scales.")
         neighbors_per_scale = list(neighbors)
 
-    img_f64 = np.asarray(img, dtype=np.float64)
-    scaled = (img_f64 - img_f64.mean()) / (img_f64.std() + eps)
-
     unique_windows = set(window_sizes) | {center_window}
     filtered_cache = {
-        w: _apply_regional_filter(scaled, w, filter_type)
+        w: _apply_regional_filter(img, w, filter_type)
         for w in unique_windows
     }
 
@@ -196,8 +183,8 @@ def extract_mrelbp(
 
     global_margin = max(scale_margins)
     min_dim = 2 * global_margin + 1
-    if img_f64.shape[0] < min_dim or img_f64.shape[1] < min_dim:
-        raise ValueError(f"Image shape {img_f64.shape} too small (min {min_dim}x{min_dim}).")
+    if img.shape[0] < min_dim or img.shape[1] < min_dim:
+        raise ValueError(f"Image shape {img.shape} too small (min {min_dim}x{min_dim}).")
 
     scale_histograms = []
     for i, (r_out, w_out, num_p) in enumerate(zip(radii, window_sizes, neighbors_per_scale)):
@@ -218,11 +205,7 @@ def extract_mrelbp(
             num_bins,
             histogram_mode,
         )
-        if normalize:
-            hist /= hist.sum() + eps
         scale_histograms.append(hist)
 
     descriptor = np.concatenate(scale_histograms)
-    if normalize:
-        descriptor /= len(scale_histograms)
     return descriptor
