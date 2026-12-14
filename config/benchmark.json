@@ -1,0 +1,65 @@
+{
+    "output_dir": "outputs/benchmark_paper",
+    "common_params": {
+        "n_thresholds": 15,
+        "adaptive_th": false,
+        "angles_deg": [0, 45, 90, 135],
+        "symmetric": true,
+        "rotation_angles": [0],
+        "noise_types": [null],
+        "noise_params": {},
+        "n_jobs": -1,
+        "chunk_size": 500000,
+        "imap_chunksize": 2000
+    },
+    "datasets": {
+        "brodatz": {
+            "base_dir": "data/Brodatz",
+            "patch_size": 128,
+            "crop_size": 512,
+            "file_pattern": "*.gif"
+        },
+        "stex": {
+            "base_dir": "data/STex",
+            "patch_size": 128,
+            "crop_size": 512,
+            "file_pattern": "*.pnm"
+        },
+        "kth_tips": {
+            "base_dir": "data/KTH-TIPS",
+            "patch_size": null,
+            "crop_size": null,
+            "file_pattern": "*.png"
+        }
+    },
+    "runs": [
+        {
+            "name": "gldm_global_L128_r5",
+            "dataset": "brodatz",
+            "descriptor_type": "glcm_ldm",
+            "use_ldm": true,
+            "levels": 128,
+            "radii": [5],
+            "patch_size": null,
+            "enabled": true
+        },
+        {
+            "name": "gldm_patch16_L128_r5",
+            "dataset": "stex",
+            "descriptor_type": "glcm_ldm",
+            "use_ldm": true,
+            "levels": 128,
+            "radii": [5],
+            "patch_size": 16,
+            "enabled": true
+        },
+        {
+            "name": "mrelbp_baseline",
+            "dataset": "kth_tips",
+            "descriptor_type": "mrelbp",
+            "use_ldm": false,
+            "patch_size": null,
+            "enabled": false
+        }
+    ]
+}

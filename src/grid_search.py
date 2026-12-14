@@ -10,7 +10,7 @@ import pandas as pd
 from skimage.feature import graycomatrix
 from tqdm import tqdm
 
-from src import descriptors_main, ldm_glcm, utils_main as utils
+import descriptors_main, ldm_glcm, utils as utils
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +220,7 @@ def run_single_job(
             chunk_size=common_params.get("chunk_size", 500_000),
             imap_chunksize=common_params.get("imap_chunksize", 2000),
         )
+
     else:
         df_results = extract_unary_features(vignettes, job_params)
         df_results.to_parquet(out_root / f"{job_label}.parquet", index=False)
