@@ -22,9 +22,13 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> None:
+def main():
     args = parse_args()
-    with args.config.open("r", encoding="utf-8") as f:
+
+    repo_root = Path(__file__).resolve().parent
+
+    config_path = args.config if args.config.exists() else repo_root / args.config
+    with config_path.open("r", encoding="utf-8") as f:
         config = json.load(f)
 
     output_dir = Path(config["output_dir"])
@@ -53,6 +57,7 @@ def main() -> None:
 
         if ds_name not in loaded_datasets:
             ds_params = datasets_cfg[ds_name]
+            ds_params["base_dir"] = repo_root / Path(ds_params["base_dir"]).expanduser()
             loaded_datasets[ds_name] = load_texture_dataset(
                 base_dir=ds_params["base_dir"],
                 patch_size=ds_params.get("patch_size"),

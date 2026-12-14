@@ -1,5 +1,5 @@
 {
-    "output_dir": "outputs/benchmark_paper",
+    "output_dir": "outputs/benchmark_test",
     "common_params": {
         "n_thresholds": 15,
         "adaptive_th": false,
@@ -26,7 +26,7 @@
             "file_pattern": "*.pnm"
         },
         "kth_tips": {
-            "base_dir": "data/KTH-TIPS",
+            "base_dir": "data/KTH_TIPS",
             "patch_size": null,
             "crop_size": null,
             "file_pattern": "*.png"
@@ -35,7 +35,7 @@
     "runs": [
         {
             "name": "gldm_global_L128_r5",
-            "dataset": "brodatz",
+            "dataset": "kth_tips",
             "descriptor_type": "glcm_ldm",
             "use_ldm": true,
             "levels": 128,
@@ -45,7 +45,7 @@
         },
         {
             "name": "gldm_patch16_L128_r5",
-            "dataset": "stex",
+            "dataset": "kth_tips",
             "descriptor_type": "glcm_ldm",
             "use_ldm": true,
             "levels": 128,
@@ -59,7 +59,7 @@
             "descriptor_type": "mrelbp",
             "use_ldm": false,
             "patch_size": null,
-            "enabled": false
+            "enabled": true
         }
     ]
 }

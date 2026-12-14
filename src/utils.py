@@ -96,16 +96,65 @@ def load_texture_dataset(
 
     return dataset
 
-path_brodatz = "/Users/artem/Documents/computer-vision/textures/brodatz-111"
-brodatz = load_texture_dataset(path_brodatz, patch_size=128, file_pattern="*.gif", crop_size=512)
-print("[*] Brodatz")
-print(list(brodatz.keys())[0])
-print(len(brodatz.items()), len(brodatz['D10']))
-print(brodatz.keys())
 
-path_kth = "/Users/artem/Documents/computer-vision/textures/KTH_TIPS"
-brodatz = load_texture_dataset(path_kth, file_pattern="*.png")
-print("[*] KTH-TIPS")
-print(len(brodatz.items()))
-print(brodatz.keys())
+def _apply_noise(
+    image: np.ndarray,
+    noise_type: str | None,
+    params: dict | float | None,
+    rng: np.random.default_rng,
+) -> np.ndarray:
+    if noise_type is None or noise_type == "none":
+        return image.copy()
 
+    if noise_type == "gaussian":
+        sigma = params["sigma"] if isinstance(params, dict) else (params or 10.0)
+        noisy = image.astype(np.float32) + rng.normal(0.0, sigma, size=image.shape)
+        return np.clip(np.rint(noisy), 0, 255).astype(np.uint8)
+
+    if noise_type == "salt_pepper":
+        amount = params["amount"] if isinstance(params, dict) else (params or 0.02)
+        noisy = image.copy()
+        draw = rng.random(image.shape)
+        noisy[draw < amount / 2.0] = 0
+        noisy[(draw >= amount / 2.0) & (draw < amount)] = 255
+        return noisy
+
+    if noise_type == "speckle":
+        sigma = params["sigma"] if isinstance(params, dict) else (params or 0.1)
+        img_float = image.astype(np.float32)
+        noisy = img_float + img_float * rng.normal(0.0, sigma, size=image.shape)
+        return np.clip(np.rint(noisy), 0, 255).astype(np.uint8)
+
+    raise ValueError(f"Unsupported noise_type: {noise_type!r}")
+ 
+
+def augment_vignette(
+        vignette:np.ndarray,
+        rotation_angles: list[int] | None = None,
+        noise_types: list[str |None] | None = None,
+        noise_params: dict | None = None,
+        rng: np.random.Generator | None = None,
+        ) -> list[tuple[np.ndarray, str, int, str]]:
+    if rng is None:
+        rng = np.random.default_rng(42)
+
+    angles = rotation_angles if rotation_angles is not None else [0]
+    noises = noise_types if noise_types is not None else ["none"]
+    params_map = noise_params or {}
+
+    augmented = []
+
+    for angle in angles:
+        if angle % 90 != 0:
+            raise ValueError(f"Rotation angle must be a multiple of 90 degrees, got {angle}")
+
+        # Exact lossless rotation without interpolation artifacts
+        rotated = np.rot90(vignette, k=(angle // 90) % 4)
+
+        for noise_type in noises:
+            noise_name = "none" if noise_type is None else noise_type
+            aug_vig = _apply_noise(rotated, noise_name, params_map.get(noise_name), rng)
+            aug_label = f"rot{angle}_nt{noise_name}"
+            augmented.append((aug_vig, aug_label, angle, noise_name))
+
+    return augmented

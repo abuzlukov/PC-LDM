@@ -10,19 +10,17 @@ import pandas as pd
 from skimage.feature import graycomatrix
 from tqdm import tqdm
 
-import descriptors_main, ldm_glcm, utils as utils
+from . import descriptors, ldm_glcm, utils
 
 logger = logging.getLogger(__name__)
 
-DESCRIPTOR_REGISTRY: dict[str, Callable] = {
-    "lbp": descriptors_main.extract_lbp,
-    "mrelbp": descriptors_main.extract_mrelbp,
-    "letrist": descriptors_main.extract_letrist,
-    "hog": descriptors_main.extract_hog,
-    "lpq": descriptors_main.extract_lpq,
-    "lgop": descriptors_main.extract_lgop,
-    "nlbp": descriptors_main.extract_nlbp,
-    "lgnbp": descriptors_main.extract_lgnbp,
+DESCRIPTOR_REGISTRY = {
+    "lbp": descriptors.extract_lbp,
+    "mrelbp": descriptors.extract_mrelbp,
+    "letrist": descriptors.extract_letrist,
+    "lgonbp": descriptors.extract_lgonbp,
+    "sarlbp": descriptors.extract_sarlbp,
+    "spalbp": descriptors.extract_spalbp
 }
 
 _META_KEYS = {"name", "dataset", "descriptor_type", "use_ldm", "enabled", "patch_size", "label"}
@@ -83,11 +81,11 @@ def build_vignettes_ldm(
     job_params: dict,
     common_params: dict,
     job_label: str,
+    seed: int=42
 ) -> dict:
     levels = job_params.get("levels", 128)
     radii = job_params.get("radii", [5])
     patch_size = job_params.get("patch_size")
-    mask_selection = job_params.get("mask_selection")
 
     angles_deg = common_params.get("angles_deg", [0, 45, 90, 135])
     angles_rad = np.deg2rad(angles_deg)
@@ -97,13 +95,7 @@ def build_vignettes_ldm(
     noise_types = common_params.get("noise_types", [None])
     noise_params = common_params.get("noise_params", {})
 
-    mask_full_res = None
-    if mask_selection:
-        import get_mask_patch_ldm as mask_utils
-
-        n_feat = job_params.get("n_features") if mask_selection == "n-best" else None
-        mask = mask_utils.get_importance_betas(radii[0], plot=False, get_mask=True, N_features=n_feat)
-        mask_full_res = np.kron(mask > 0, np.ones((16, 16)))
+    rng = np.random.default_rng(seed)
 
     vignettes_with_features = {}
     quant_step = 256 // levels
@@ -124,6 +116,7 @@ def build_vignettes_ldm(
                 rotation_angles=rotation_angles,
                 noise_types=noise_types,
                 noise_params=noise_params,
+                rng=rng
             )
 
             for aug_vig, aug_label, _, _ in aug_list:
@@ -143,8 +136,6 @@ def build_vignettes_ldm(
 
                     if patch_size is not None:
                         feature_channels.extend(_split_glcm_into_patches(glcm_sum, patch_size))
-                    elif mask_full_res is not None:
-                        feature_channels.append(glcm_sum * mask_full_res)
                     else:
                         feature_channels.append(glcm_sum)
 
@@ -153,36 +144,54 @@ def build_vignettes_ldm(
     return vignettes_with_features
 
 
-def extract_unary_features(
-    vignettes: dict[str, list[np.ndarray]],
-    job_params: dict,
-) -> pd.DataFrame:
+def build_vignettes_unary(
+        vignettes: dict[str, list[np.ndarray]],
+        job_params: dict,
+        common_params: dict,
+        job_label: str,
+        seed: int = 42,
+        ) -> pd.DataFrame:
     desc_type = job_params["descriptor_type"]
     if desc_type not in DESCRIPTOR_REGISTRY:
         raise ValueError(f"Unknown descriptor '{desc_type}'. Available: {list(DESCRIPTOR_REGISTRY)}")
 
     desc_func = DESCRIPTOR_REGISTRY[desc_type]
-    patch_size = job_params.get("patch_size")
     desc_kwargs = {k: v for k, v in job_params.items() if k not in _META_KEYS}
 
+    rotation_angles = common_params.get("rotation_angles", [0])
+    noise_types = common_params.get("noise_types", [None])
+    noise_params = common_params.get("noise_params", {})
+
+    rng = np.random.default_rng(seed)
     rows = []
-    for label, vig_list in tqdm(
+
+    for label, vigs in tqdm(
         vignettes.items(),
-        desc=f"Extracting {desc_type}",
-        leave=False,
-        mininterval=1.0,
+        desc=f"Extracting {desc_type} ({job_label})",
+        leave=True,
+        mininterval=60.0,
+        maxinterval=120.0,
+        ascii=True,
         file=sys.stdout,
     ):
-        for vig_idx, vig in enumerate(vig_list):
-            feats_list = utils.process_image_spatial(vig, desc_func, patch_size, **desc_kwargs)
-            for patch_idx, feat in enumerate(feats_list):
-                rows.append([label, vig_idx, patch_idx, *feat.tolist()])
+        for vig_idx, vignette in enumerate(vigs):
+            aug_list = utils.augment_vignette(
+                vignette,
+                rotation_angles=rotation_angles,
+                noise_types=noise_types,
+                noise_params=noise_params,
+                rng=rng,
+            )
+
+            for aug_vig, aug_label, _, _ in aug_list:
+                feat = np.asarray(desc_func(aug_vig, **desc_kwargs)).ravel()
+                rows.append([label, vig_idx, aug_label, *feat.tolist()])
 
     if not rows:
         raise RuntimeError(f"No features extracted for descriptor '{desc_type}'.")
 
     n_features = len(rows[0]) - 3
-    columns = ["texture_id", "vig_idx", "patch_idx"] + [f"f_{i}" for i in range(n_features)]
+    columns = ["texture_id", "vig_idx", "aug_label"] + [f"f_{i}" for i in range(n_features)]
     return pd.DataFrame(rows, columns=columns)
 
 
@@ -222,7 +231,7 @@ def run_single_job(
         )
 
     else:
-        df_results = extract_unary_features(vignettes, job_params)
+        df_results = build_vignettes_unary(vignettes, job_params, common_params, job_label)
         df_results.to_parquet(out_root / f"{job_label}.parquet", index=False)
         n_samples = len(df_results)
 

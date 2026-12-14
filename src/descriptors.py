@@ -36,7 +36,6 @@ def extract_mrelbp(
     """Extract MRELBP descriptor (default matches Template 2 RIU2 from Liu et al., 2016)."""
     if img.ndim != 2:
         raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
-    
     img_norm = np.asarray(img, dtype=np.float64)
     img_norm = (img_norm - img_norm.mean()) / (img_norm.std() + 1e-8)
 
@@ -67,11 +66,7 @@ def extract_sarlbp(img: np.ndarray, max_radius=7, window_size=3, encoding="robus
 def extract_spalbp(img: np.ndarray, radius_sets=((1, 2, 3, 4), (3, 4, 5, 6))):
     if img.ndim != 2:
             raise ValueError(f"Expected a 2D grayscale image, got shape {img.shape}.")
-    
     img = np.asarray(img, dtype=np.float64)
     
     descriptor = get_spalbp_features(img, radius_sets)
     return descriptor
-
-img_test = np.random.rand(256, 256)
-print(extract_spalbp(img_test).shape)
